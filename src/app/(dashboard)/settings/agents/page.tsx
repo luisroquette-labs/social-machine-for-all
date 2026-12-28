@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState, useCallback } from 'react'
+import { useEffect, useState } from 'react'
 import { useWorkspace } from '@/components/workspace-provider'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -11,6 +11,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Separator } from '@/components/ui/separator'
+import { loadAgentConfigs, type AgentConfig } from '@/lib/settings/load-agent-configs'
 
 
 const MODEL_OPTIONS = [
@@ -20,22 +21,6 @@ const MODEL_OPTIONS = [
   { value: 'deepseek-reasoner', label: 'DeepSeek Reasoner' },
 ]
 
-interface AgentConfig {
-  slug: string
-  name: string
-  model: string | null
-  schedule_cron: string
-  schedule_enabled: boolean
-  active: boolean
-  max_actions_per_hour: number
-  quiet_hours_start: number
-  quiet_hours_end: number
-  temperature: number
-  system_prompt: string
-  telegram_bot_token: string
-  telegram_bot_username: string
-}
-
 interface AgentStatus {
   [slug: string]: 'idle' | 'saving' | 'success' | 'error'
 }
@@ -43,31 +28,31 @@ interface AgentStatus {
 export default function AgentsSettingsPage() {
   const workspaceId = useWorkspace()
   const [agents, setAgents] = useState<AgentConfig[]>([])
-  const [loading, setLoading] = useState(true)
+  const [attempt, setAttempt] = useState(0)
+  const [finished, setFinished] = useState<{ key: string; failed: boolean } | null>(null)
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
   const [statuses, setStatuses] = useState<AgentStatus>({})
 
-  const fetchAgents = useCallback(async () => {
-    try {
-      const res = await fetch(`/api/dashboard?workspaceId=${workspaceId}`)
-      const json = await res.json()
-      const agentList = json.agents ?? []
-      const configs = await Promise.all(
-        agentList.map(async (a: { slug: string }) => {
-          const r = await fetch(`/api/settings/agents/${a.slug}`)
-          return r.json()
-        })
-      )
-      setAgents(configs)
-    } catch {
-    } finally {
-      setLoading(false)
-    }
-  }, [workspaceId])
+  const loadKey = `${workspaceId}:${attempt}`
 
   useEffect(() => {
-    fetchAgents()
-  }, [fetchAgents])
+    let current = true
+    loadAgentConfigs(workspaceId).then(
+      (configs) => {
+        if (!current) return
+        setAgents(configs)
+        setFinished({ key: loadKey, failed: false })
+      },
+      () => {
+        if (!current) return
+        setAgents([])
+        setFinished({ key: loadKey, failed: true })
+      }
+    )
+    return () => {
+      current = false
+    }
+  }, [workspaceId, loadKey])
 
   function toggleExpand(slug: string) {
     setExpanded((prev) => ({ ...prev, [slug]: !prev[slug] }))
@@ -97,7 +82,15 @@ export default function AgentsSettingsPage() {
     }, 3000)
   }
 
-  if (loading) return <p className="text-muted-foreground">Carregando agentes...</p>
+  if (finished?.key !== loadKey) return <p className="text-muted-foreground">Carregando agentes...</p>
+  if (finished.failed) {
+    return (
+      <div role="alert" className="space-y-3">
+        <p className="text-destructive">Erro ao carregar os agentes. Nenhuma configuração está sendo exibida.</p>
+        <Button variant="outline" onClick={() => setAttempt((n) => n + 1)}>Tentar de novo</Button>
+      </div>
+    )
+  }
   if (agents.length === 0) return <p className="text-muted-foreground">Nenhum agente encontrado.</p>
 
   return (
