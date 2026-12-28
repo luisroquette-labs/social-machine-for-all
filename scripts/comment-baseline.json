@@ -351,7 +351,6 @@
   "src/lib/video/trim-video-for-x.test.ts": 6,
   "src/lib/video/trim-video-for-x.ts": 10,
   "src/middleware.ts": 0,
-  "tests/capcut-ass.test.ts": 0,
   "tests/load-settings.test.ts": 0,
   "vitest.config.ts": 0
 }
